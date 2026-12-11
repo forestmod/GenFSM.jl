@@ -707,6 +707,10 @@ function trainpredict_autoencode_fixedpxdata(settings, mask)
     verbosity = settings["verbosity"]
     verbosity >= GenFSM.STD && @info("- autoencoding px fixed data")
 
+    # What are the main variables here?
+    # - xfixed_imputed :  all pixel with eventually missing values imputed
+    # - xfixedpx_train:   only pixels with no missing values in any dimension. Used for training the ae
+    # - xfixedpx_reduced: hidden space of xfixed_imputed 
     force_other    = settings["res"]["fr"]["force_other"]
     basefolder     = joinpath(settings["res"]["fr"]["cache_path"],"pxfixed")
     rs             = settings["random_seed"]
@@ -845,7 +849,7 @@ function trainpredict_autoencode_fixedpxdata(settings, mask)
     # Computing errors by individual dimension...
     x̂tots = BetaML.inverse_predict(best_model,xtot_reduced)
     x̂tot  = BetaML.inverse_predict(ms,x̂tots)
-    x̂fixedpx = hcat(xfixedpx[:,1:2],DataFrames.DataFrame(x̂tot,names(xfixedpx)[3:end]))
+    x̂fixedpx = hcat(xfixedpx_imputed[:,1:2],DataFrames.DataFrame(x̂tot,names(xfixedpx_imputed)[3:end]))
 
     errs = vcat([ permutedims([
         n,
@@ -854,7 +858,7 @@ function trainpredict_autoencode_fixedpxdata(settings, mask)
         BetaML.mase(xfixedpx_imputed[:,n],x̂fixedpx[:,n])
     ]) for n in names(xfixedpx_imputed)[3:end]]...,)
     errsdf = DataFrames.DataFrame(errs,["var","mean","rme","mase"])
-    CSV.write(joinpath(basefolder,"xfixerpx_ae_errors_rs$(rs).csv"),errsdf)
+    CSV.write(joinpath(basefolder,"xfixedpx_ae_errors_rs$(rs).csv"),errsdf)
 
     return xfixedpx_reduced
 
@@ -888,6 +892,7 @@ function train_growth_model(settings, ign_growth, xclimh_reduced, xfixedpx_reduc
     adj_coeff      = settings["res"]["fr"]["growth_model_training"]["vol_growth_computation_adj_coeff"]
     max_train_attempts = settings["res"]["fr"]["growth_model_training"]["max_train_attempts"]
     acceptable_rme_val = settings["res"]["fr"]["growth_model_training"]["acceptable_rme_val"]
+    n_models_max       = settings["res"]["fr"]["growth_model_training"]["n_models_max"]
     n_models           = settings["res"]["fr"]["growth_model_training"]["n_models"]
     reparametrization  = settings["res"]["fr"]["growth_model_training"]["reparametrization"]
     println("Reparameterization: $reparametrization ")
@@ -1008,7 +1013,7 @@ function train_growth_model(settings, ign_growth, xclimh_reduced, xfixedpx_reduc
     # The model is considered linear if the b parameter is too high (i.e. > 2e6)
     # The model is considered converged if the relative mean error on the test set is below acceptable_rme_val
     # The model is reset and reinitialized if it doesn't converge or is linear
-    # Note that the training lukely is quite bipolar: either it converge to a linear model or it converge to a "rreasonable" nonlinear model.
+    # Note that the training likely is quite bipolar: either it converge to a linear model or it converge to a "reasonable" nonlinear model.
     function fit_hard!(mgr,xtrains,ytrain,xvals,yval;vol_growth_computation_parameters,verbosity=GenFSM.STD,max_train_attempts=30,acceptable_rme_val=0.5)
         success = false
         attempt = 1
@@ -1059,7 +1064,7 @@ function train_growth_model(settings, ign_growth, xclimh_reduced, xfixedpx_reduc
     # Starting the loop over many different models...
 
     n_successes = 0
-    for jm in 1:n_models
+    for jm in 1:n_models_max
         #jm = 3
         verbosity >= GenFSM.LOW && @info "*********************\n*** Training j model $(jm)..."
     
@@ -1108,7 +1113,7 @@ function train_growth_model(settings, ign_growth, xclimh_reduced, xfixedpx_reduc
             @error "Growth model $(jm) training failed after $(max_train_attempts) attempts."
             (rme_train,rme_val,rme_test,mase_train,mase_val,mase_test) = (missing,missing,missing,missing,missing,missing)
         end
-
+        n_successes == n_models && break # we reached the required number of final success models, we can return
     end
 
     return BetaML.model_load(joinpath(basefolder,"growth_smodel_rs$(rs).jld2")),set_device!(BetaML.model_load(joinpath(basefolder,"growth_models_rs$(rs).jld2")),settings["device"])

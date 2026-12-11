@@ -99,10 +99,12 @@ ign_data:
   nsample_v_imputation: 1000
 
 growth_model_training:
-  max_train_attempts: 50
-  acceptable_rme_val: 0.385 # for test only 0.385 #0.385 # 0.38
+  max_train_attempts: 100    # this for a single attempt of training, if over this value, it start from scratch with new data sampling/full reinitialization
+  acceptable_rme_val: 0.385  # for test only 0.385 #0.385 # 0.38
+  n_models_max: 200          # this is the absolute max number of models that the outer loop is allowed to train 
+  n_models: 35               # this is the target number of models aimed to obtain from training
   vol_growth_computation_adj_coeff: 1000 # for comutational reasons to match orders of magnitude
-  n_models: 20 # 300 # 110
+
   reparametrization: "standard" # "standard", "none", "jdb"
 
 ftypes: ["br_HF", "br_COP", "br_MIX", "mixsp_HF", "mixsp_MIX", "con_HF"]
