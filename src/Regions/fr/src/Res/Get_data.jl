@@ -290,6 +290,34 @@ function get_clc(settings,mask)
 end
 
 """
+   check_temperature_consistency(rasters,year;tol=0.5,max_share=0.01)
+
+Check that `tasmin <= tas <= tasmax` in each month of the given year, and throw an error otherwise.
+
+`rasters` is a dictionary of (X,Y,month) rasters keyed by variable name. Nothing is checked if any of the three temperature variables is missing.
+Each variable is downscaled independently, so small violations are possible: an error is raised only if, in any month, more than `max_share` of the valid pixels are out of range by more than `tol` (K).
+
+This detects variables whose data refer to different dates (see the `tas` time ordering bug in chelsa_cmip6).
+"""
+function check_temperature_consistency(rasters,year;tol=0.5,max_share=0.01)
+    all(v -> haskey(rasters,v), ("tas","tasmin","tasmax")) || return nothing
+    isvalid_px(x) = !ismissing(x) && isfinite(x)
+    for m in 1:12
+        nvalid = 0
+        nbad   = 0
+        for (t,tmin,tmax) in zip(rasters["tas"][:,:,m], rasters["tasmin"][:,:,m], rasters["tasmax"][:,:,m])
+            (isvalid_px(t) && isvalid_px(tmin) && isvalid_px(tmax)) || continue
+            nvalid += 1
+            (tmin - tol <= t <= tmax + tol) || (nbad += 1)
+        end
+        nvalid == 0 && error("Climatic data for $(year)-$(m): no valid temperature pixels.")
+        share = nbad/nvalid
+        share > max_share && error("Inconsistent climatic data for $(year)-$(m): tas is outside the [tasmin,tasmax] range in $(round(100*share,digits=1))% of the pixels. The variables may refer to different dates.")
+    end
+    return nothing
+end
+
+"""
    get_climate_data!(settings,mask)
 
 Download the historical and (eventually) the future climate data
@@ -359,7 +387,9 @@ function get_climate_data!(settings,mask)
     end
 
     # Downloading scenario-based future climatic data
-    (force_f == false && isdir(cl_f_cachepath)) &&  return Dict("historical"=>hclim_data, "future"=>fclim_data)
+    # Only the files missing from the cache are (re)created, unless the download is forced
+    todo_f = Set(k for (k,p) in fclim_data if force_f || !isfile(p))
+    isempty(todo_f) && return Dict("historical"=>hclim_data, "future"=>fclim_data)
 
     isdir(cl_f_temppath)  || mkpath(cl_f_temppath)
     isdir(cl_f_cachepath) || mkpath(cl_f_cachepath)
@@ -422,6 +452,7 @@ function get_climate_data!(settings,mask)
     y_ub    = max(y_ub1,y_ub2) + 0.05
 
     for fy in fyears
+        any(k -> k[3] == fy, todo_f) || continue # this year is already fully in cache
         ## Download year data
         cl_f_temppath_y = joinpath(cl_f_temppath,"$(fy)/",)
         isdir(cl_f_temppath_y)  || mkpath(cl_f_temppath_y)
@@ -455,9 +486,16 @@ chelsa_cmip6(
     bio=False
 )
 """)
-           run(`$python $(chelsa_script)`)
+            # The download of a year can fail for temporary network problems: retrying it a few times before giving up
+            function is_retriable(_,e)
+                e isa ProcessFailedException || return false
+                @warn "Download of the climatic data for year $(fy) failed, retrying if attempts are left..."
+                return true
+            end
+            retry(() -> run(`$python $(chelsa_script)`), delays=[30,60,120,300,600], check=is_retriable)()
         end
 
+        resampled_rasters = Dict{String,Any}()
         for v in vars
             tr_f_str = (tr_fs_f == nothing) ? "identity" : get(tr_fs_f,v,"identity")
             tr_f = eval(Meta.parse(tr_f_str))
@@ -474,11 +512,13 @@ chelsa_cmip6(
             var_monthly  = Rasters.Raster(saved_fullpath; name=v)
             var_monthly = invokelatest(Rasters.modify,tr_f,var_monthly)  # transformation for bias or align measure unit
             var_monthly = Rasters.reverse(var_monthly, dims=Rasters.Y) # the nc data is not in the North-first format
-            resampled_raster = Rasters.resample(var_monthly,to=mask,method=:average)
-            for m in 1:12 
-                final_path = joinpath(cl_f_cachepath,"var_$(v)_$(m)_$(fy).tif")
-                write(final_path, resampled_raster[:,:,m], force=true)
-            end 
+            resampled_rasters[v] = Rasters.resample(var_monthly,to=mask,method=:average)
+        end
+        # Checking before writing, so that inconsistent data never enters the cache
+        check_temperature_consistency(resampled_rasters,fy)
+        for v in vars, m in 1:12
+            (v,m,fy) in todo_f || continue
+            write(fclim_data[(v,m,fy)], resampled_rasters[v][:,:,m], force=true)
         end
         rm(cl_f_temppath_y, recursive=true)
     end # end of each fyear

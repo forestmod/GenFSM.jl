@@ -46,10 +46,10 @@ data_sources:
     vars: ["pr","tas","tasmax","tasmin"]
     # Trasnformation functions can be used to either correct a known model bias or (like in this case) to align the variables over the same unit
     transformations_h:
-      pr:  "x -> x/100"
-      tas: "x -> x/10"
-      tasmax: "x -> x/10"
-      tasmin: "x -> x/10"
+      #pr:  "x -> x/100"
+      #tas: "x -> x/10"
+      #tasmax: "x -> x/10"
+      #tasmin: "x -> x/10"
     transformations_f:
     hist_years: [1980,1981,1982,1983,1984,1985,1986,1987,1988,1989,1990,1991,1992,1993,1994,1995,1996,1997,1998,1999,2000,2001,2002,2003,2004,2005,2006,2007,2008,2009,2010,2011,2012,2013,2014,2015,2016,2017,2018,2019,2020,2021]
     #hist_base_url: "https://os.zhdk.cloud.switch.ch/chelsav2/GLOBAL/monthly/${VAR}/CHELSA_${VAR}_${MMONTH}_${YEAR}_V.2.1.tif"
@@ -102,9 +102,8 @@ growth_model_training:
   max_train_attempts: 100    # this for a single attempt of training, if over this value, it start from scratch with new data sampling/full reinitialization
   acceptable_rme_val: 0.385  # for test only 0.385 #0.385 # 0.38
   n_models_max: 200          # this is the absolute max number of models that the outer loop is allowed to train 
-  n_models: 35               # this is the target number of models aimed to obtain from training
+  n_models: 10               # this is the target number of models aimed to obtain from training
   vol_growth_computation_adj_coeff: 1000 # for comutational reasons to match orders of magnitude
-
   reparametrization: "standard" # "standard", "none", "jdb"
 
 ftypes: ["br_HF", "br_COP", "br_MIX", "mixsp_HF", "mixsp_MIX", "con_HF"]

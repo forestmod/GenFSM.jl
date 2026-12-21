@@ -4,4 +4,12 @@ python = ">=3.10,<3.14"
 
 [pip.deps]
 zarr = "~=2.18.3"
+# Newer xarray versions require zarr >= 3 (open_group() got an unexpected keyword argument 'zarr_format')
+# xarray >= 2026.4.0 officially requires zarr >= 3 (zarr-python 2 support dropped);
+# xarray >= 2026.9.0 actually breaks with zarr 2 (passes `zarr_format` to zarr.open_group).
+# Keep xarray on the last release series that supports zarr 2 until we move to zarr 3.
+# xarray = "<2026.4"
+xarray = "==2025.6.1"
+# Needed by h5netcdf/xarray to read the remote CHELSA files, but not declared as dependency by chelsa-cmip6
+h5py = ""
 chelsa-cmip6 = "@https://github.com/sylvaticus/chelsa_cmip6/archive/refs/heads/main.zip"
